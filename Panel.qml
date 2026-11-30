@@ -50,6 +50,10 @@ Item {
   // ------------------------------------------------------------- game model
   property var game: null
   property var undoState: null
+  property var autoQueue: []
+  property var autoFinal: null
+  readonly property bool autoRunning: autoFinal !== null
+  Timer { id: autoTimer; interval: 250; repeat: true; onTriggered: root.autoStep() }
   property bool moved: false
   property bool won: false
   property bool lost: false
@@ -111,6 +115,7 @@ Item {
   }
 
   function startDeal(dealNum, countAbandon) {
+    root.flushAuto()
     if (countAbandon) root.abandonIfUnfinished()
     root.stopCascade()
     root.cancelDrag()
@@ -148,12 +153,42 @@ Item {
   }
 
   function executeMove(src, dst) {
+    root.flushAuto()
     if (!root.game || root.won || root.lost) return false
     var res = FC.play(root.game, src, dst)
     if (!res) return false
     root.undoState = root.game
-    root.game = res.state
+    root.game = FC.applyMove(root.game, src, dst)
     root.moved = true
+    root.autoFinal = res.state
+    root.autoQueue = res.auto.slice()
+    root.touch()
+    if (root.autoQueue.length > 0) autoTimer.restart()
+    else root.finishMove()
+    return true
+  }
+
+  function autoStep() {
+    if (root.autoQueue.length === 0) { autoTimer.stop(); root.finishMove(); return }
+    var m = root.autoQueue[0]
+    root.game = FC.applyMove(root.game, m.src, m.dst)
+    root.autoQueue = root.autoQueue.slice(1)
+    root.touch()
+  }
+
+  // Finish any running autoplay instantly (jump to the final state), then settle.
+  function flushAuto() {
+    if (!root.autoFinal) return
+    autoTimer.stop()
+    root.autoQueue = []
+    root.finishMove()
+  }
+
+  function finishMove() {
+    autoTimer.stop()
+    if (root.autoFinal) root.game = root.autoFinal
+    root.autoFinal = null
+    root.autoQueue = []
     if (FC.isWon(root.game)) {
       root.won = true
       root.undoState = null
@@ -166,10 +201,10 @@ Item {
     }
     root.touch()
     root.save()
-    return true
   }
 
   function undo() {
+    root.flushAuto()
     if (!root.undoState || root.won || root.lost) return
     root.cancelDrag()
     root.game = root.undoState
@@ -179,6 +214,7 @@ Item {
   }
 
   function doubleClickCard(card) {
+    root.flushAuto()
     if (!root.game || root.won || root.lost) return
     var info = root.layout.cards[card]
     if (!info || info.pile === "none" || info.pile === "found") return
@@ -290,6 +326,7 @@ Item {
   }
 
   function close() {
+    root.flushAuto()
     if (!root.opened) return
     root.opened = false
     root.cancelDrag()
@@ -962,11 +999,11 @@ Item {
 
               Behavior on x {
                 enabled: !cardItem.held
-                NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.autoRunning ? 230 : 130; easing.type: Easing.OutCubic }
               }
               Behavior on y {
                 enabled: !cardItem.held
-                NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.autoRunning ? 230 : 130; easing.type: Easing.OutCubic }
               }
 
               Rectangle {
