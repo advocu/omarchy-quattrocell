@@ -268,6 +268,34 @@ const HOME = i => ({ kind: "found", i })
     JSON.stringify(FC.validateState(saved.state)) === JSON.stringify(z.game) && JSON.stringify(FC.validateState(saved.undo)) === JSON.stringify(d2))
 }
 
+// ------------------- undo on the first move (fresh, Select, Restart, restore)
+{
+  // The panel starts every game with undo = null (startDeal) or with the saved
+  // snapshot (restore), then runs moveSession -> stepSession... -> undoSession.
+  const first = (start, label) => {
+    const snap = JSON.stringify(start)
+    let x = FC.moveSession(start, { kind: "casc", i: 0, count: 1 }, { kind: "cell", i: 0 })
+    check(`first move ${label}: undo is available before autoplay finishes`, x && x.undo === start)
+    while (x.queue.length) x = FC.stepSession(x)
+    const u = FC.undoSession(FC.settleSession(x))
+    check(`first move ${label}: undo restores the starting position exactly`, u && JSON.stringify(u.game) === snap)
+  }
+  first(FC.newGame(2), "after a fresh deal (#2, sets off autoplay)")
+  first(FC.newGame(617), "after Select Game #617")
+  // Restart: some moves on #2, then the same deal again from scratch.
+  let r = FC.moveSession(FC.newGame(2), { kind: "casc", i: 1, count: 1 }, { kind: "cell", i: 1 })
+  r = FC.settleSession(r)
+  first(FC.newGame(r.game.deal), "after Restart")
+  // Restore: a saved fresh game (undo null) and a saved mid-game (with undo).
+  const fresh = JSON.parse(JSON.stringify({ state: FC.newGame(11982), undo: null }))
+  first(FC.validateState(fresh.state), "after restoring a fresh game")
+  let m = FC.settleSession(FC.moveSession(FC.newGame(2), { kind: "casc", i: 1, count: 1 }, { kind: "cell", i: 1 }))
+  const mid = JSON.parse(JSON.stringify({ state: m.game, undo: m.undo }))
+  const back = FC.undoSession({ game: FC.validateState(mid.state), undo: FC.validateState(mid.undo), queue: [], final: null })
+  check("restore: the saved undo snapshot still undoes the last move", back && JSON.stringify(back.game) === JSON.stringify(FC.newGame(2)))
+  first(FC.validateState(mid.state), "after restoring a mid-game")
+}
+
 // --------------------------------------------- double-click target
 
 {
