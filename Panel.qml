@@ -49,7 +49,7 @@ Item {
 
   // ------------------------------------------------------------- game model
   property var game: null
-  property var undoState: null
+  property var undoStack: []
   property var autoQueue: []
   property var autoFinal: null
   readonly property bool autoRunning: autoFinal !== null
@@ -119,8 +119,7 @@ Item {
     if (countAbandon) root.abandonIfUnfinished()
     root.stopCascade()
     root.cancelDrag()
-    root.game = FC.newGame(dealNum)
-    root.undoState = null
+    root.applySession(FC.dealSession(dealNum))
     root.moved = false
     root.won = false
     root.lost = false
@@ -152,13 +151,13 @@ Item {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
-  function sessionOf() { return { game: root.game, undo: root.undoState, queue: root.autoQueue, final: root.autoFinal } }
-  function applySession(x) { root.game = x.game; root.undoState = x.undo; root.autoQueue = x.queue; root.autoFinal = x.final }
+  function sessionOf() { return { game: root.game, undo: root.undoStack, queue: root.autoQueue, final: root.autoFinal } }
+  function applySession(x) { root.game = x.game; root.undoStack = x.undo; root.autoQueue = x.queue; root.autoFinal = x.final }
 
   function executeMove(src, dst) {
     root.flushAuto()
     if (!root.game || root.won || root.lost) return false
-    var x = FC.moveSession(root.game, src, dst)
+    var x = FC.moveSession(root.game, src, dst, root.undoStack)
     if (!x) return false
     root.applySession(x)
     root.moved = true
@@ -186,12 +185,12 @@ Item {
     root.applySession(FC.settleSession(root.sessionOf()))
     if (FC.isWon(root.game)) {
       root.won = true
-      root.undoState = null
+      root.undoStack = []
       root.stats = FC.recordResult(root.stats, true)
       root.startCascade()
     } else if (!FC.hasLegalMove(root.game)) {
       root.lost = true
-      root.undoState = null
+      root.undoStack = []
       root.stats = FC.recordResult(root.stats, false)
     }
     root.touch()
@@ -200,7 +199,7 @@ Item {
 
   function undo() {
     root.flushAuto()
-    if (!root.undoState || root.won || root.lost) return
+    if (root.undoStack.length === 0 || root.won || root.lost) return
     root.cancelDrag()
     var x = FC.undoSession(root.sessionOf())
     if (!x) return
@@ -259,7 +258,7 @@ Item {
       game: (root.game && !root.won && !root.lost) ? {
         state: root.game,
         moved: root.moved,
-        undo: root.undoState
+        undo: root.undoStack
       } : null
     }, null, 2) + "\n"
     stateFile.setText(payload)
@@ -291,8 +290,7 @@ Item {
           root.moved = st.game.moved === true
           root.won = FC.isWon(valid)
           root.lost = !root.won && !FC.hasLegalMove(valid)
-          var u = st.game.undo ? FC.validateState(st.game.undo) : null
-          root.undoState = (u && u.deal === valid.deal && !root.won && !root.lost) ? u : null
+          root.undoStack = (root.won || root.lost) ? [] : FC.restoreUndo(st.game.undo, valid)
           root.needsFreshDeal = root.won || root.lost
           root.touch()
           if (root.opened && (root.needsFreshDeal || !root.game)) {
@@ -335,7 +333,7 @@ Item {
       root.stopCascade()
       root.needsFreshDeal = true
       root.game = null
-      root.undoState = null
+      root.undoStack = []
       root.moved = false
       root.writeState()
     } else {
@@ -757,7 +755,7 @@ Item {
             bordered: true
             fontFamily: root.fontFamily
             tooltipText: "Undo last move  (F10)"
-            enabled: !!root.undoState && !root.won && !root.lost
+            enabled: root.undoStack.length > 0 && !root.won && !root.lost
             opacity: enabled ? 1 : 0.4
             onClicked: root.undo()
           }

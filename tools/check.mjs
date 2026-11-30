@@ -228,7 +228,7 @@ const HOME = i => ({ kind: "found", i })
   check("autoplay: 3C waits for 2H", f.state.found[0] === 1)
 }
 
-// ---------------------------------------- play + one-level undo unit
+// ------------------------------ play + its autoplay come back as a unit
 
 {
   // Moving 5S off AH exposes the ace; the autoplay that follows is part of
@@ -249,13 +249,13 @@ const HOME = i => ({ kind: "found", i })
   const before = pos({ casc: ["KD AH 5S", "6H"] })
   const snap = JSON.stringify(before)
   let x = FC.moveSession(before, C(0), C(1))
-  check("session: a move that sets off autoplay queues it", x && x.queue.length === 1 && x.undo === before)
+  check("session: a move that sets off autoplay queues it", x && x.queue.length === 1 && x.undo.length === 1 && x.undo[0] === before)
   while (x.queue.length) x = FC.stepSession(x)
   x = FC.settleSession(x)
   check("session: gliding the queue ends on play()'s position", JSON.stringify(x.game) === JSON.stringify(FC.play(before, C(0), C(1)).state))
-  check("session: the undo snapshot survives every glide step", x.undo === before)
+  check("session: the undo snapshot survives every glide step", x.undo.length === 1 && x.undo[0] === before)
   const u = FC.undoSession(x)
-  check("session: move, autoplay, undo = exactly the pre-move position", u && JSON.stringify(u.game) === snap && u.undo === null)
+  check("session: move, autoplay, undo = exactly the pre-move position", u && JSON.stringify(u.game) === snap && u.undo.length === 0)
   check("session: a second undo is refused", FC.undoSession(u) === null)
   const y = FC.undoSession(FC.moveSession(before, C(0), C(1)))
   check("session: undo mid-glide also lands on the pre-move position", y && JSON.stringify(y.game) === snap)
@@ -265,17 +265,17 @@ const HOME = i => ({ kind: "found", i })
   z = FC.settleSession(z)
   const saved = JSON.parse(JSON.stringify({ state: z.game, undo: z.undo }))
   check("session: saved state + undo snapshot round-trip through validateState (deal #2)",
-    JSON.stringify(FC.validateState(saved.state)) === JSON.stringify(z.game) && JSON.stringify(FC.validateState(saved.undo)) === JSON.stringify(d2))
+    JSON.stringify(FC.validateState(saved.state)) === JSON.stringify(z.game) && JSON.stringify(FC.restoreUndo(saved.undo, FC.validateState(saved.state))) === JSON.stringify([d2]))
 }
 
 // ------------------- undo on the first move (fresh, Select, Restart, restore)
 {
-  // The panel starts every game with undo = null (startDeal) or with the saved
-  // snapshot (restore), then runs moveSession -> stepSession... -> undoSession.
+  // The panel starts every game with undo = [] (startDeal) or with the saved
+  // stack (restore), then runs moveSession -> stepSession... -> undoSession.
   const first = (start, label) => {
     const snap = JSON.stringify(start)
     let x = FC.moveSession(start, { kind: "casc", i: 0, count: 1 }, { kind: "cell", i: 0 })
-    check(`first move ${label}: undo is available before autoplay finishes`, x && x.undo === start)
+    check(`first move ${label}: undo is available before autoplay finishes`, x && x.undo.length === 1 && x.undo[0] === start)
     while (x.queue.length) x = FC.stepSession(x)
     const u = FC.undoSession(FC.settleSession(x))
     check(`first move ${label}: undo restores the starting position exactly`, u && JSON.stringify(u.game) === snap)
@@ -291,9 +291,57 @@ const HOME = i => ({ kind: "found", i })
   first(FC.validateState(fresh.state), "after restoring a fresh game")
   let m = FC.settleSession(FC.moveSession(FC.newGame(2), { kind: "casc", i: 1, count: 1 }, { kind: "cell", i: 1 }))
   const mid = JSON.parse(JSON.stringify({ state: m.game, undo: m.undo }))
-  const back = FC.undoSession({ game: FC.validateState(mid.state), undo: FC.validateState(mid.undo), queue: [], final: null })
+  const back = FC.undoSession({ game: FC.validateState(mid.state), undo: FC.restoreUndo(mid.undo, FC.validateState(mid.state)), queue: [], final: null })
   check("restore: the saved undo snapshot still undoes the last move", back && JSON.stringify(back.game) === JSON.stringify(FC.newGame(2)))
   first(FC.validateState(mid.state), "after restoring a mid-game")
+}
+
+// ------------------------------ unlimited undo, back to the deal
+{
+  const legal = s => {          // first legal move in a fixed order (deterministic)
+    for (let i = 0; i < 8; i++) {
+      if (!s.casc[i].length) continue
+      for (let j = 0; j < 8; j++) if (j !== i && FC.canMove(s, C(i), C(j))) return [C(i), C(j)]
+      for (let c = 0; c < 4; c++) if (FC.canMove(s, C(i), { kind: "cell", i: c })) return [C(i), { kind: "cell", i: c }]
+    }
+    return null
+  }
+  let x = FC.dealSession(2)
+  check("unlimited: Undo is disabled at the deal", x.undo.length === 0 && FC.undoSession(x) === null)
+  const seen = [JSON.stringify(x.game)]
+  let autoSteps = 0
+  for (let k = 0; k < 8; k++) {
+    const mv = legal(x.game)
+    if (!mv) break
+    x = FC.moveSession(x.game, mv[0], mv[1], x.undo)
+    if (x.queue.length) autoSteps++
+    while (x.queue.length) x = FC.stepSession(x)
+    x = FC.settleSession(x)
+    seen.push(JSON.stringify(x.game))
+  }
+  const n = seen.length - 1
+  check(`unlimited: ${n} moves stack ${n} undo steps`, n >= 6 && x.undo.length === n)
+  check("unlimited: at least one of those moves set off autoplay", autoSteps >= 1)
+  const saved = JSON.parse(JSON.stringify({ state: x.game, undo: x.undo }))
+  let ok = true
+  for (let k = n - 1; k >= 0; k--) {
+    x = FC.undoSession(x)
+    if (!x || JSON.stringify(x.game) !== seen[k]) { ok = false; break }
+  }
+  check("unlimited: each undo takes back one move plus its autoplay, in order", ok)
+  check("unlimited: undo walks back to exactly the deal, then is disabled", ok && seen[0] === JSON.stringify(FC.newGame(2)) && x.undo.length === 0 && FC.undoSession(x) === null)
+  // After restore: the saved stack undoes several steps back to the deal.
+  let r = { game: FC.validateState(saved.state), undo: FC.restoreUndo(saved.undo, FC.validateState(saved.state)), queue: [], final: null }
+  check("unlimited: the full stack survives a save and restore", r.undo.length === n)
+  let rok = true
+  for (let k = n - 1; k >= 0; k--) { r = FC.undoSession(r); if (!r || JSON.stringify(r.game) !== seen[k]) { rok = false; break } }
+  check("unlimited: after restore, several undos walk back to the deal", rok && r.undo.length === 0)
+  check("unlimited: a saved stack from another deal is dropped", FC.restoreUndo(saved.undo, FC.newGame(3)).length === 0)
+  check("unlimited: the old single-step save still restores as one step", FC.restoreUndo(saved.undo[0], FC.validateState(saved.state)).length === 1)
+  // New, Select and Restart all start from dealSession: an empty stack.
+  check("unlimited: New Game clears the stack", FC.dealSession(FC.randomDeal(0.5)).undo.length === 0)
+  check("unlimited: Select Game clears the stack", FC.dealSession(617).undo.length === 0)
+  check("unlimited: Restart clears the stack", FC.dealSession(x.game.deal).undo.length === 0)
 }
 
 // --------------------------------------------- double-click target

@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "Suyash Verma",
   "license": "MIT",
-  "description": "Classic Windows FreeCell (deals 1-32000) for omarchy-shell with drag-and-drop, supermoves, Microsoft autoplay, one-level undo, and win/loss statistics.",
+  "description": "Classic Windows FreeCell (deals 1-32000) for omarchy-shell with drag-and-drop, supermoves, Microsoft autoplay, undo back to the deal, and win/loss statistics.",
   "kinds": [
     "panel",
     "bar-widget"

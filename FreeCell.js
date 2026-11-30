@@ -223,7 +223,7 @@ function autoplay(s) {
   return { state: s, moves: moves }
 }
 
-// A player move plus the autoplay that follows it: the unit that one Undo
+// A player move plus the autoplay that follows it: the unit that each Undo
 // takes back. Returns null if the move is illegal.
 function play(s, src, dst) {
   var t = applyMove(s, src, dst)
@@ -232,15 +232,15 @@ function play(s, src, dst) {
   return { state: a.state, auto: a.moves }
 }
 
-// A move session: the position on screen, the undo snapshot, the autoplay
+// A move session: the position on screen, the undo stack, the autoplay
 // moves still to glide, and the settled position they lead to.
-function moveSession(s, src, dst) {
+function moveSession(s, src, dst, stack) {
   var r = play(s, src, dst)
   if (!r) return null
-  return { game: applyMove(s, src, dst), undo: s, queue: r.auto.slice(), final: r.state }
+  return { game: applyMove(s, src, dst), undo: (stack || []).concat([s]), queue: r.auto.slice(), final: r.state }
 }
 
-// One autoplay glide step. The undo snapshot is carried through untouched.
+// One autoplay glide step. The undo stack is carried through untouched.
 function stepSession(x) {
   if (!x.queue.length) return x
   var m = x.queue[0]
@@ -249,16 +249,30 @@ function stepSession(x) {
   return { game: g, undo: x.undo, queue: x.queue.slice(1), final: x.final }
 }
 
-// Finish any glide instantly. The undo snapshot is carried through untouched.
+// Finish any glide instantly. The undo stack is carried through untouched.
 function settleSession(x) {
   return { game: x.final || x.game, undo: x.undo, queue: [], final: null }
 }
 
-// Undo: settle first, then go back to the snapshot. null if nothing to undo.
+// Undo: settle first, then pop the top position from the stack. null if empty.
 function undoSession(x) {
   x = settleSession(x)
-  if (!x.undo) return null
-  return { game: x.undo, undo: null, queue: [], final: null }
+  if (!x.undo || !x.undo.length) return null
+  return { game: x.undo[x.undo.length - 1], undo: x.undo.slice(0, x.undo.length - 1), queue: [], final: null }
+}
+
+function dealSession(n) { return { game: newGame(n), undo: [], queue: [], final: null } }
+
+function restoreUndo(saved, game) {
+  if (!game || saved === null || saved === undefined) return []
+  var list = Array.isArray(saved) ? saved : [saved]   // a single object is the old one-step save
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    var v = validateState(list[i])
+    if (!v || v.deal !== game.deal) return []
+    out.push(v)
+  }
+  return out
 }
 
 // Double-click: a foundation if the card fits there, else the first empty cell.
@@ -369,6 +383,7 @@ if (typeof module !== "undefined" && module.exports) {
     maxMovable: maxMovable, pick: pick, canMove: canMove, applyMove: applyMove, autoSafe: autoSafe,
     nextAutoMove: nextAutoMove, autoplay: autoplay, play: play,
     moveSession: moveSession, stepSession: stepSession, settleSession: settleSession, undoSession: undoSession,
+    dealSession: dealSession, restoreUndo: restoreUndo,
     quickTarget: quickTarget,
     hasLegalMove: hasLegalMove, validateState: validateState, emptyStats: emptyStats,
     cleanStats: cleanStats, recordResult: recordResult, played: played, winPercent: winPercent
