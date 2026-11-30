@@ -152,16 +152,16 @@ Item {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
+  function sessionOf() { return { game: root.game, undo: root.undoState, queue: root.autoQueue, final: root.autoFinal } }
+  function applySession(x) { root.game = x.game; root.undoState = x.undo; root.autoQueue = x.queue; root.autoFinal = x.final }
+
   function executeMove(src, dst) {
     root.flushAuto()
     if (!root.game || root.won || root.lost) return false
-    var res = FC.play(root.game, src, dst)
-    if (!res) return false
-    root.undoState = root.game
-    root.game = FC.applyMove(root.game, src, dst)
+    var x = FC.moveSession(root.game, src, dst)
+    if (!x) return false
+    root.applySession(x)
     root.moved = true
-    root.autoFinal = res.state
-    root.autoQueue = res.auto.slice()
     root.touch()
     if (root.autoQueue.length > 0) autoTimer.restart()
     else root.finishMove()
@@ -170,9 +170,7 @@ Item {
 
   function autoStep() {
     if (root.autoQueue.length === 0) { autoTimer.stop(); root.finishMove(); return }
-    var m = root.autoQueue[0]
-    root.game = FC.applyMove(root.game, m.src, m.dst)
-    root.autoQueue = root.autoQueue.slice(1)
+    root.applySession(FC.stepSession(root.sessionOf()))
     root.touch()
   }
 
@@ -180,15 +178,12 @@ Item {
   function flushAuto() {
     if (!root.autoFinal) return
     autoTimer.stop()
-    root.autoQueue = []
     root.finishMove()
   }
 
   function finishMove() {
     autoTimer.stop()
-    if (root.autoFinal) root.game = root.autoFinal
-    root.autoFinal = null
-    root.autoQueue = []
+    root.applySession(FC.settleSession(root.sessionOf()))
     if (FC.isWon(root.game)) {
       root.won = true
       root.undoState = null
@@ -207,8 +202,9 @@ Item {
     root.flushAuto()
     if (!root.undoState || root.won || root.lost) return
     root.cancelDrag()
-    root.game = root.undoState
-    root.undoState = null
+    var x = FC.undoSession(root.sessionOf())
+    if (!x) return
+    root.applySession(x)
     root.touch()
     root.save()
   }
@@ -262,7 +258,8 @@ Item {
       stats: root.stats,
       game: (root.game && !root.won && !root.lost) ? {
         state: root.game,
-        moved: root.moved
+        moved: root.moved,
+        undo: root.undoState
       } : null
     }, null, 2) + "\n"
     stateFile.setText(payload)
@@ -292,9 +289,10 @@ Item {
         if (valid) {
           root.game = valid
           root.moved = st.game.moved === true
-          root.undoState = null
           root.won = FC.isWon(valid)
           root.lost = !root.won && !FC.hasLegalMove(valid)
+          var u = st.game.undo ? FC.validateState(st.game.undo) : null
+          root.undoState = (u && u.deal === valid.deal && !root.won && !root.lost) ? u : null
           root.needsFreshDeal = root.won || root.lost
           root.touch()
           if (root.opened && (root.needsFreshDeal || !root.game)) {
@@ -340,12 +338,7 @@ Item {
       root.undoState = null
       root.moved = false
       root.writeState()
-    } else if (root.moved) {
-      root.stats = FC.recordResult(root.stats, false)
-      root.needsFreshDeal = true
-      root.game = null
-      root.undoState = null
-      root.moved = false
+    } else {
       root.writeState()
     }
     if (root.shell && typeof root.shell.hide === "function")
@@ -444,6 +437,7 @@ Item {
   }
 
   function beginDrag(card) {
+    root.flushAuto()
     if (!root.game || root.won || root.lost) return false
     var info = root.layout.cards[card]
     if (!info || info.pile === "none" || info.pile === "found") return false

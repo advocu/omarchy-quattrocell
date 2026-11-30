@@ -232,6 +232,35 @@ function play(s, src, dst) {
   return { state: a.state, auto: a.moves }
 }
 
+// A move session: the position on screen, the undo snapshot, the autoplay
+// moves still to glide, and the settled position they lead to.
+function moveSession(s, src, dst) {
+  var r = play(s, src, dst)
+  if (!r) return null
+  return { game: applyMove(s, src, dst), undo: s, queue: r.auto.slice(), final: r.state }
+}
+
+// One autoplay glide step. The undo snapshot is carried through untouched.
+function stepSession(x) {
+  if (!x.queue.length) return x
+  var m = x.queue[0]
+  var g = applyMove(x.game, m.src, m.dst)
+  if (!g) return settleSession(x)
+  return { game: g, undo: x.undo, queue: x.queue.slice(1), final: x.final }
+}
+
+// Finish any glide instantly. The undo snapshot is carried through untouched.
+function settleSession(x) {
+  return { game: x.final || x.game, undo: x.undo, queue: [], final: null }
+}
+
+// Undo: settle first, then go back to the snapshot. null if nothing to undo.
+function undoSession(x) {
+  x = settleSession(x)
+  if (!x.undo) return null
+  return { game: x.undo, undo: null, queue: [], final: null }
+}
+
 // Double-click: a foundation if the card fits there, else the first empty cell.
 function quickTarget(s, src) {
   var cards = pick(s, src)
@@ -338,7 +367,9 @@ if (typeof module !== "undefined" && module.exports) {
     cloneState: cloneState, topOf: topOf, emptyCells: emptyCells, emptyCascades: emptyCascades,
     cardsHome: cardsHome, isWon: isWon, canGoHome: canGoHome, canStack: canStack, isRun: isRun,
     maxMovable: maxMovable, pick: pick, canMove: canMove, applyMove: applyMove, autoSafe: autoSafe,
-    nextAutoMove: nextAutoMove, autoplay: autoplay, play: play, quickTarget: quickTarget,
+    nextAutoMove: nextAutoMove, autoplay: autoplay, play: play,
+    moveSession: moveSession, stepSession: stepSession, settleSession: settleSession, undoSession: undoSession,
+    quickTarget: quickTarget,
     hasLegalMove: hasLegalMove, validateState: validateState, emptyStats: emptyStats,
     cleanStats: cleanStats, recordResult: recordResult, played: played, winPercent: winPercent
   }

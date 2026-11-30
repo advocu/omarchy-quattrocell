@@ -242,6 +242,32 @@ const HOME = i => ({ kind: "found", i })
   check("play: an illegal move returns null", FC.play(before, C(0), C(0)) === null)
 }
 
+// ------------------------------- move session (the panel's undo path)
+{
+  // The panel runs moveSession -> stepSession per glide -> settleSession,
+  // and undoSession for Undo. Undo must land exactly on the pre-move position.
+  const before = pos({ casc: ["KD AH 5S", "6H"] })
+  const snap = JSON.stringify(before)
+  let x = FC.moveSession(before, C(0), C(1))
+  check("session: a move that sets off autoplay queues it", x && x.queue.length === 1 && x.undo === before)
+  while (x.queue.length) x = FC.stepSession(x)
+  x = FC.settleSession(x)
+  check("session: gliding the queue ends on play()'s position", JSON.stringify(x.game) === JSON.stringify(FC.play(before, C(0), C(1)).state))
+  check("session: the undo snapshot survives every glide step", x.undo === before)
+  const u = FC.undoSession(x)
+  check("session: move, autoplay, undo = exactly the pre-move position", u && JSON.stringify(u.game) === snap && u.undo === null)
+  check("session: a second undo is refused", FC.undoSession(u) === null)
+  const y = FC.undoSession(FC.moveSession(before, C(0), C(1)))
+  check("session: undo mid-glide also lands on the pre-move position", y && JSON.stringify(y.game) === snap)
+  const d2 = FC.newGame(2)
+  let z = FC.moveSession(d2, { kind: "casc", i: 0, count: 1 }, { kind: "cell", i: 0 })
+  while (z.queue.length) z = FC.stepSession(z)
+  z = FC.settleSession(z)
+  const saved = JSON.parse(JSON.stringify({ state: z.game, undo: z.undo }))
+  check("session: saved state + undo snapshot round-trip through validateState (deal #2)",
+    JSON.stringify(FC.validateState(saved.state)) === JSON.stringify(z.game) && JSON.stringify(FC.validateState(saved.undo)) === JSON.stringify(d2))
+}
+
 // --------------------------------------------- double-click target
 
 {
