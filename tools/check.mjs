@@ -12,7 +12,8 @@
 // - Deal #11982: the 11l entry's "Hand 11982" output on the same page,
 //   which matches the column layout in the fc-solve FAQ and freecell-spec.md.
 
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync, statSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import vm from "node:vm"
@@ -40,6 +41,8 @@ const ROWS = {
       3S TD 4S TH 8H 2C JH 7D
       6D 8S 8D QS 6C 3D 8C TC
       6S 9C 2H 6H`,
+  // #617: the whole published line, "Game #617" column of the Rosetta Code
+  // "Order to deal cards" table (also printed as "Hand 617" on that page).
   617: `7D AD 5C 3S 5S 8C 2D AH
         TD 7S QD AC 6D 8H AS KH
         TH QC 3H 9D 6S 8D 3D TC
@@ -87,11 +90,12 @@ for (const n of [1, 617, 11982]) {
 check("deal #11982: start position is not declared lost", FC.hasLegalMove(FC.newGame(11982)))
 
 // Range and parsing.
-check("deal range is 1..32000", FC.MIN_DEAL === 1 && FC.MAX_DEAL === 32000 &&
+check("deal range is 1..32000 (rejects 0, -1, -2, 32001, 1000000)", FC.MIN_DEAL === 1 && FC.MAX_DEAL === 32000 &&
   FC.isValidDeal(1) && FC.isValidDeal(32000) && !FC.isValidDeal(0) && !FC.isValidDeal(32001) &&
-  !FC.isValidDeal(-1) && !FC.isValidDeal(-2) && !FC.isValidDeal(1.5))
+  !FC.isValidDeal(-1) && !FC.isValidDeal(-2) && !FC.isValidDeal(1000000) && !FC.isValidDeal(1.5))
 check("Select Game parses only 1..32000", FC.parseDeal(" 617 ") === 617 && FC.parseDeal("32000") === 32000 &&
   FC.parseDeal("0") === -1 && FC.parseDeal("32001") === -1 && FC.parseDeal("-1") === -1 &&
+  FC.parseDeal("-2") === -1 && FC.parseDeal("1000000") === -1 &&
   FC.parseDeal("1e3") === -1 && FC.parseDeal("") === -1 && FC.parseDeal("abc") === -1)
 check("New Game maps [0,1) onto 1..32000", FC.randomDeal(0) === 1 && FC.randomDeal(0.9999999999) === 32000)
 let allDealsOk = true
@@ -194,9 +198,26 @@ const HOME = i => ({ kind: "found", i })
   const d2 = FC.autoplay(pos({ found: { D: "6", C: "6", S: "5", H: "6" }, casc: ["7D", "6S KC"] }))
   check("autoplay: 7D waits while 6S is still in play",
     d2.state.found[1] === R("6") && d2.moves.length === 0)
-  const d3 = FC.autoplay(pos({ found: { D: "6", C: "5", S: "5", H: "4" }, casc: ["7D", "KC"] }))
-  check("autoplay: 7D waits with both black fives and 4H home (no 'safe' shortcut)",
-    d3.state.found[1] === R("6") && d3.moves.length === 0)
+  // The rejected, more aggressive rule: "R is safe once both opposite-colour
+  // R-2 cards and the same-colour other-suit R-3 card are home" (7D: both black
+  // fives and 4H). Written out here only to prove the fixture is a case where
+  // that rule WOULD autoplay and Microsoft's rule does not.
+  const aggressiveSafe = (s, card) => {
+    if (!FC.canGoHome(s, card)) return false
+    const r = FC.rankOf(card)
+    if (r <= 1) return true
+    const opp = FC.isRed(card) ? [0, 3] : [1, 2]
+    const same = FC.isRed(card) ? (FC.suitOf(card) === 1 ? 2 : 1) : (FC.suitOf(card) === 0 ? 3 : 0)
+    return s.found[opp[0]] >= r - 2 && s.found[opp[1]] >= r - 2 && s.found[same] >= r - 3
+  }
+  const d3pos = pos({ found: { D: "6", C: "5", S: "5", H: "4" }, casc: ["7D", "KC"] })
+  const d3 = FC.autoplay(d3pos)
+  check("autoplay: aggressive rule WOULD send 7D (both black fives + 4H home)", aggressiveSafe(d3pos, FC.parseCard("7D")))
+  check("autoplay: Microsoft rule does NOT send 7D in that position",
+    !FC.autoSafe(d3pos, FC.parseCard("7D")) && d3.state.found[1] === R("6") && d3.moves.length === 0)
+  const twoPos = pos({ found: { H: "A" }, casc: ["KD 2H", "QC"] })
+  check("autoplay: 2H is not delayed until both black aces are home",
+    twoPos.found[0] === -1 && twoPos.found[3] === -1 && FC.autoSafe(twoPos, FC.parseCard("2H")))
 
   // Cells autoplay too, and chains run to a fixed point.
   const e = FC.autoplay(pos({ cells: ["AC"], casc: ["KD 2C", "QH"] }))
@@ -270,6 +291,32 @@ const HOME = i => ({ kind: "found", i })
   check("restore: a duplicated card is refused", FC.validateState(bad) === null)
   const bad2 = FC.cloneState(g); bad2.deal = 40000
   check("restore: an out-of-range deal is refused", FC.validateState(bad2) === null)
+}
+
+// ----------------------------------------------- shipped files vs back
+
+// The upstream card back is derived from a vulturetone wallpaper with no
+// redistribution grant (quattrolitaire-probe.md). Its sha256 is
+// cbe024dd3c377af487e6af9f1e366f1231082125c5c391836fdd11d4ff3ccff9.
+// No file in this tree may match it, by full hash, prefix, or suffix.
+{
+  const root = join(here, "..")
+  const files = []
+  const walk = d => {
+    for (const name of readdirSync(d)) {
+      if (name === ".git") continue
+      const p = join(d, name)
+      if (statSync(p).isDirectory()) walk(p); else files.push(p)
+    }
+  }
+  walk(root)
+  const bad = files.filter(p => {
+    const h = createHash("sha256").update(readFileSync(p)).digest("hex")
+    return h.startsWith("cbe024dd") || h.endsWith("ccff9")
+  })
+  check(`no shipped file is the vulturetone-derived back (${files.length} files hashed)`, bad.length === 0, bad.join(", "))
+  const back = readFileSync(join(root, "cards", "back.png"))
+  check("cards/back.png is a 400x560 PNG", back.readUInt32BE(16) === 400 && back.readUInt32BE(20) === 560)
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)

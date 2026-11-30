@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.advocu.quattrocell",
+  "name": "QuattroCell",
+  "version": "0.1.0",
+  "author": "Suyash Verma",
+  "license": "MIT",
+  "description": "Classic Windows FreeCell (deals 1-32000) for omarchy-shell with drag-and-drop, supermoves, Microsoft autoplay, one-level undo, and win/loss statistics.",
+  "kinds": [
+    "panel",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Panel.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "QuattroCell",
+    "description": "Bar icon that toggles the QuattroCell FreeCell table",
+    "category": "Fun",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
