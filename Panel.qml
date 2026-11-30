@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Io
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
@@ -202,13 +203,33 @@ Item {
   }
 
   // ------------------------------------------------------------- persistence
+  // Saved through FileView with atomic writes. FileView creates the state
+  // directory itself on the first write, so nothing else runs to make it.
   readonly property string home: Quickshell.env("HOME")
   readonly property string statePath: root.home + "/.local/state/omarchy-quattrocell/state.json"
   property bool stateLoaded: false
 
-  WatchedFile {
+  FileView {
     id: stateFile
     path: root.statePath
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.loadSavedState(stateFile.text())
+    onLoadFailed: function(err) { root.loadSavedState("") }
+  }
+
+  function writeState() {
+    if (!root.stateLoaded) return
+    saveTimer.stop()
+    var payload = JSON.stringify({
+      version: 1,
+      stats: root.stats,
+      game: (root.game && !root.won && !root.lost) ? {
+        state: root.game,
+        moved: root.moved
+      } : null
+    }, null, 2) + "\n"
+    stateFile.setText(payload)
   }
 
   function save() {
@@ -220,23 +241,12 @@ Item {
     id: saveTimer
     interval: 400
     repeat: false
-    onTriggered: {
-      var payload = JSON.stringify({
-        version: 1,
-        stats: root.stats,
-        game: (root.game && !root.won && !root.lost) ? {
-          state: root.game,
-          moved: root.moved
-        } : null
-      }, null, 2) + "\n"
-      stateFile.reader.setText(payload)
-    }
+    onTriggered: root.writeState()
   }
 
-  function loadSavedState() {
+  function loadSavedState(raw) {
     if (root.stateLoaded) return
     root.stateLoaded = true
-    var raw = stateFile.text
     var st = null
     try { st = JSON.parse(String(raw || "").trim()) } catch (e) {}
     if (st && typeof st === "object") {
@@ -251,6 +261,9 @@ Item {
           root.lost = !root.won && !FC.hasLegalMove(valid)
           root.needsFreshDeal = root.won || root.lost
           root.touch()
+          if (root.opened && (root.needsFreshDeal || !root.game)) {
+            root.startDeal(FC.randomDeal(Math.random()), false)
+          }
           return
         }
       }
@@ -258,20 +271,15 @@ Item {
     // Nothing saved: deal on first open rather than writing a file at
     // shell start for a panel nobody has opened yet.
     root.needsFreshDeal = true
-  }
-
-  Component.onCompleted: {
-    Qt.callLater(function() {
-      stateFile.reader.reload()
-      root.loadSavedState()
-    })
+    if (root.opened && (root.needsFreshDeal || !root.game)) {
+      root.startDeal(FC.randomDeal(Math.random()), false)
+    }
   }
 
   // ------------------------------------------------------------- open/close
   function open(payloadJson) {
     root.opened = true
-    if (!root.stateLoaded) root.loadSavedState()
-    if (root.needsFreshDeal || !root.game) {
+    if (root.stateLoaded && (root.needsFreshDeal || !root.game)) {
       root.startDeal(FC.randomDeal(Math.random()), false)
     }
     root.selectOpen = false
@@ -294,14 +302,14 @@ Item {
       root.game = null
       root.undoState = null
       root.moved = false
-      root.save()
+      root.writeState()
     } else if (root.moved) {
       root.stats = FC.recordResult(root.stats, false)
       root.needsFreshDeal = true
       root.game = null
       root.undoState = null
       root.moved = false
-      root.save()
+      root.writeState()
     }
     if (root.shell && typeof root.shell.hide === "function")
       root.shell.hide(root.selfId)
