@@ -53,7 +53,7 @@ Item {
   property var autoQueue: []
   property var autoFinal: null
   readonly property bool autoRunning: autoFinal !== null
-  Timer { id: autoTimer; interval: 250; repeat: true; onTriggered: root.autoStep() }
+  Timer { id: autoTimer; interval: 1000; repeat: true; onTriggered: root.autoStep() }
   property bool moved: false
   property bool won: false
   property bool lost: false
@@ -993,11 +993,11 @@ Item {
 
               Behavior on x {
                 enabled: !cardItem.held
-                NumberAnimation { duration: root.autoRunning ? 230 : 130; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.autoRunning ? 950 : 130; easing.type: Easing.OutCubic }
               }
               Behavior on y {
                 enabled: !cardItem.held
-                NumberAnimation { duration: root.autoRunning ? 230 : 130; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.autoRunning ? 950 : 130; easing.type: Easing.OutCubic }
               }
 
               Rectangle {
