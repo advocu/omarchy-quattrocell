@@ -63,9 +63,10 @@ node tools/check.mjs
 After editing QML on a dev symlink, use `omarchy-restart-shell` (never
 `omarchy-refresh-shell`, which resets `shell.json`).
 
-## License and attribution
+## Credits and thanks
+
+Thank you to Gavin Nugent for Quattrolitaire (https://github.com/28allday/Quattrolitaire), on which this plugin is based. Under the MIT licence, QuattroCell reuses the table QML as a starting point, the 52 card faces, and the felt table tile. See [cards/CREDITS.md](cards/CREDITS.md) for card and table artwork credits.
+
+## License
 
 MIT. See [LICENSE](LICENSE).
-
-Adapted from Quattrolitaire by Gavin Nugent (https://github.com/28allday/Quattrolitaire), MIT.
-See [cards/CREDITS.md](cards/CREDITS.md) for card and table artwork credits.
