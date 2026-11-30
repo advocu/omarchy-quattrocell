@@ -5,7 +5,7 @@ Classic Windows FreeCell (deals 1–32000) for `omarchy-shell`.
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/advocu/omarchy-quattrocell.git --enable
+omarchy plugin add <pushed-repo-url> --enable
 ```
 
 ## Remove
