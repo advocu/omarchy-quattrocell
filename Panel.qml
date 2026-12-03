@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
 import QtQuick.Shapes
+import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "FreeCell.js" as FC
